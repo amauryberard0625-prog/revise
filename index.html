@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Révise+</title>
+<meta name="theme-color" content="#7C5CFF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Révise+">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app"><div class="boot">Chargement…</div></div>
+<div id="toast" class="toast"></div>
+<canvas id="confetti"></canvas>
+
+<script src="vendor/sql-wasm.js"></script>
+<script src="js/registry.js"></script>
+<!-- Matières : ajoute ici les fichiers d'une nouvelle matière -->
+<script src="subjects/bdd/index.js"></script>
+<script src="subjects/bdd/db.js"></script>
+<script src="subjects/bdd/ch-acquis.js"></script>
+<script src="subjects/bdd/ch-normalisation.js"></script>
+<script src="subjects/bdd/ch-sql-base.js"></script>
+<script src="subjects/bdd/ch-sql-avance.js"></script>
+<script src="subjects/bdd/ch-vues-csharp.js"></script>
+<script src="subjects/bdd/ch-examen.js"></script>
+<!-- Moteur -->
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

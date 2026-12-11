@@ -1,0 +1,17 @@
+{
+  "name": "Révise+",
+  "short_name": "Révise+",
+  "description": "Réviser ses matières petit à petit : leçons, QCM, exercices SQL et C#, même hors connexion.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#7C5CFF",
+  "theme_color": "#7C5CFF",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
