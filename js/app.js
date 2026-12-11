@@ -8,27 +8,51 @@
 
   // ================= ÉTAT =================
   const KEY = 'revise.v1';
-  const DEF = () => ({ v: 1, mode: null, theme: 'auto', sound: true, goal: 50, xp: 0, daily: { d: '', xp: 0 }, streak: { n: 0, last: '' }, seen: {}, ex: {}, mist: {}, lv: {}, known: {}, best: { combo: 0 }, drafts: {} });
+  const DEF = () => ({ v: 1, mode: null, theme: 'auto', sound: true, goal: 50, xp: 0, daily: { d: '', xp: 0 }, streak: { n: 0, last: '' }, seen: {}, ex: {}, mist: {}, lv: {}, known: {}, best: { combo: 0 }, drafts: {}, player: { rate: 1, voice: true }, loot: LOOT0() });
+  function LOOT0() { return { chests: [], opened: 0, pityE: 0, pityL: 0, shards: 0, own: { av: { '🦉': 1 }, th: { violet: 1 }, ti: {}, ca: {} }, avatar: '🦉', theme: 'violet', title: '', boost: { mul: 1, until: 0 }, freezes: 0, chDone: {}, dayChest: '', streakChest: 0 }; }
   let S;
   try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = DEF(); }
+  S.loot = Object.assign(LOOT0(), S.loot || {}); S.loot.own = Object.assign(LOOT0().own, S.loot.own || {});
+  S.player = Object.assign({ rate: 1, voice: true }, S.player || {});
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
   const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return today(d); };
   function dailyXp() { if (S.daily.d !== today()) S.daily = { d: today(), xp: 0 }; return S.daily.xp; }
+  const boostOn = () => S.loot.boost.until > Date.now() ? S.loot.boost.mul : 1;
   function addXp(n) {
     dailyXp();
+    n = Math.round(n * boostOn());
+    const before = S.daily.xp;
     S.xp += n; S.daily.xp += n;
-    if (S.streak.last !== today()) { S.streak.n = (S.streak.last === yesterday()) ? S.streak.n + 1 : 1; S.streak.last = today(); }
+    if (S.streak.last !== today()) {
+      S.streak.n = (S.streak.last === yesterday()) ? S.streak.n + 1 : 1; S.streak.last = today();
+      if ([3, 7, 14, 30, 50, 100].includes(S.streak.n) && S.loot.streakChest !== S.streak.n) { S.loot.streakChest = S.streak.n; giveChest('or', `Série de ${S.streak.n} jours 🔥`); }
+    }
+    if (before < S.goal && S.daily.xp >= S.goal && S.loot.dayChest !== today()) { S.loot.dayChest = today(); giveChest('argent', 'Objectif du jour atteint 🎯'); }
     save();
+    return n;
   }
   function streakNow() { return (S.streak.last === today() || S.streak.last === yesterday()) ? S.streak.n : 0; }
   const RANKS = [[0, 'Stagiaire 🐣'], [100, 'Requêteur 🔎'], [300, 'Jointeur 🔗'], [600, 'Agrégateur 📊'], [1000, 'Architecte BDD 🏗️'], [1600, 'DBA en chef 🧙'], [2500, 'Légende SQL 🏆']];
   const rank = () => { let r = RANKS[0]; RANKS.forEach(x => { if (S.xp >= x[0]) r = x; }); const nx = RANKS.find(x => x[0] > S.xp); return { name: r[1], next: nx ? nx[0] : null, from: r[0] }; };
 
+  const THEMES = {
+    violet: { n: 'Violet', r: 'C', p: '#7C5CFF', d: '#5B3FE0' },
+    ocean: { n: 'Océan', r: 'R', p: '#1E88E5', d: '#1565C0' },
+    menthe: { n: 'Menthe', r: 'R', p: '#10B981', d: '#047857' },
+    corail: { n: 'Corail', r: 'R', p: '#F25F5C', d: '#C73E3B' },
+    neon: { n: 'Néon', r: 'E', p: '#D926C0', d: '#9C148A', g: 'linear-gradient(135deg,#FF2BD6,#7C3AED)' },
+    sunset: { n: 'Coucher de soleil', r: 'E', p: '#F26B1D', d: '#C2410C', g: 'linear-gradient(135deg,#FF9A1A,#FF3D7F)' },
+    or: { n: 'Or', r: 'L', p: '#C99400', d: '#8F6900', g: 'linear-gradient(135deg,#FFE27A,#E0A800,#B07D00)' },
+    galaxie: { n: 'Galaxie', r: 'L', p: '#6D3FE0', d: '#3B1E99', g: 'linear-gradient(135deg,#1E1B4B,#7C3AED,#DB2777)' }
+  };
   // ================= THÈME / MODE =================
   function applyTheme() {
     const dark = S.theme === 'dark' || (S.theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const th = THEMES[S.loot.theme] || THEMES.violet, st = document.documentElement.style;
+    st.setProperty('--primary', th.p); st.setProperty('--primary-d', th.d); st.setProperty('--hero', th.g || `linear-gradient(135deg, ${th.p}, ${th.d})`);
+    const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = th.p;
     document.body.classList.toggle('pc', S.mode === 'pc');
   }
   const isPC = () => S.mode === 'pc';
@@ -133,11 +157,179 @@
     })();
   }
 
+  // ================= COFFRES & COLLECTION =================
+  const RAR = { C: { n: 'Commun', c: '#8A94A6' }, R: { n: 'Rare', c: '#2F9BF0' }, E: { n: 'Épique', c: '#A855F7' }, L: { n: 'Légendaire', c: '#F2A900' } };
+  const RORD = { C: 0, R: 1, E: 2, L: 3 };
+  const CHEST = {
+    bois: { n: 'Coffre en bois', drops: 1, odds: { C: 70, R: 24, E: 5, L: 1 } },
+    argent: { n: 'Coffre en argent', drops: 2, odds: { C: 50, R: 35, E: 12, L: 3 } },
+    or: { n: 'Coffre en or', drops: 3, odds: { C: 25, R: 45, E: 22, L: 8 } }
+  };
+  const AVATARS = [['🦉', 'C'], ['🐱', 'C'], ['🐶', 'C'], ['🐸', 'C'], ['🐧', 'C'], ['🐨', 'C'], ['🐹', 'C'], ['🦊', 'R'], ['🐼', 'R'], ['🐯', 'R'], ['🐙', 'R'], ['🦁', 'R'], ['🦄', 'E'], ['🤖', 'E'], ['👻', 'E'], ['🦖', 'E'], ['🐉', 'L'], ['🧙', 'L'], ['👑', 'L']];
+  const TITLES = [['Requêteur du dimanche', 'C'], ['Chasseur de NULL', 'R'], ['Ami des clés', 'R'], ['Roi du JOIN', 'E'], ['GROUP BY Master', 'E'], ['Normal Form Enjoyer', 'E'], ['Légende du SELECT', 'L'], ['SGBD humain', 'L']];
+  const allCards = () => R.order.flatMap(id => (R.subjects[id].cards || []).map(c => Object.assign({ sid: id }, c)));
+  const chestHtml = (tier, cls = '') => `<div class="chest ${tier} ${cls}"><div class="lid"></div><div class="box"><i class="lock"></i></div></div>`;
+  let pendingToasts = [];
+  function giveChest(tier, why, quiet) {
+    S.loot.chests.push(tier); save();
+    if (SESSION) (SESSION.chests = SESSION.chests || []).push({ tier, why });
+    if (quiet || (SESSION && SESSION.ending)) return;
+    pendingToasts.push(`🎁 <b>${CHEST[tier].n}</b> gagné ! <span class="small">${why}</span>`);
+    setTimeout(flushToasts, 50);
+  }
+  function flushToasts() { if (!pendingToasts.length) return; const m = pendingToasts.shift(); toast(m, 2600); tone([523, 784, 1046], 0.08, 'triangle', 0.06); if (pendingToasts.length) setTimeout(flushToasts, 2800); }
+  function rollRarity(tier) {
+    const L = S.loot; L.pityE++; L.pityL++;
+    let r = 'C';
+    if (L.pityL >= 35) r = 'L'; else if (L.pityE >= 10) r = 'E';
+    else { let x = Math.random() * 100; for (const k of ['L', 'E', 'R', 'C']) { x -= CHEST[tier].odds[k]; if (x < 0) { r = k; break; } } }
+    if (r === 'L') { L.pityL = 0; L.pityE = 0; } else if (r === 'E') L.pityE = 0;
+    return r;
+  }
+  function rollItem(r) {
+    const own = S.loot.own, pool = [];
+    pool.push({ k: 'xp', n: { C: 20, R: 50, E: 100, L: 250 }[r], w: 2.5 });
+    pool.push({ k: 'shards', n: { C: 10, R: 25, E: 60, L: 150 }[r], w: 1.5 });
+    allCards().filter(c => c.r === r).forEach(c => pool.push({ k: 'card', id: c.id, w: own.ca[c.id] ? 0.4 : 3 }));
+    AVATARS.filter(a => a[1] === r).forEach(a => pool.push({ k: 'av', id: a[0], w: own.av[a[0]] ? 0.3 : 1.6 }));
+    Object.keys(THEMES).filter(t => THEMES[t].r === r).forEach(t => pool.push({ k: 'th', id: t, w: own.th[t] ? 0.3 : 1.6 }));
+    TITLES.filter(t => t[1] === r).forEach(t => pool.push({ k: 'ti', id: t[0], w: own.ti[t[0]] ? 0.3 : 1.2 }));
+    if (r === 'R') pool.push({ k: 'boost', mul: 2, min: 15, w: 1.5 }, { k: 'freeze', n: 1, w: 1.5 });
+    if (r === 'E') pool.push({ k: 'boost', mul: 2, min: 30, w: 1.5 }, { k: 'freeze', n: 2, w: 1 });
+    if (r === 'L') pool.push({ k: 'boost', mul: 3, min: 30, w: 1.5 });
+    let x = Math.random() * pool.reduce((a, b) => a + b.w, 0);
+    for (const it of pool) { x -= it.w; if (x < 0) return Object.assign({ r }, it); }
+    return Object.assign({ r }, pool[0]);
+  }
+  const DUP = { C: 5, R: 15, E: 40, L: 100 };
+  // applique un objet gagné et renvoie sa description
+  function grant(it) {
+    const L = S.loot, own = L.own;
+    const d = { r: it.r, k: it.k, id: it.id };
+    const dup = (bag, id) => { if (bag[id]) { L.shards += DUP[it.r]; d.dup = DUP[it.r]; return true; } bag[id] = 1; d.isNew = true; return false; };
+    switch (it.k) {
+      case 'xp': d.e = '⚡'; d.t = `+${it.n} XP`; d.sub = 'Bonus d’expérience'; S.xp += it.n; dailyXp(); S.daily.xp += it.n; break;
+      case 'shards': d.e = '💎'; d.t = `+${it.n} éclats`; d.sub = 'Échange-les contre des coffres'; L.shards += it.n; break;
+      case 'card': { const c = allCards().find(x => x.id === it.id); d.e = c.e; d.t = c.t; d.sub = 'Carte astuce'; d.txt = c.txt; dup(own.ca, it.id); break; }
+      case 'av': d.e = it.id; d.t = 'Avatar'; d.sub = 'Nouvelle tête !'; dup(own.av, it.id); break;
+      case 'th': d.e = '🎨'; d.t = 'Thème ' + THEMES[it.id].n; d.sub = 'Nouvelles couleurs'; d.sw = THEMES[it.id].g || THEMES[it.id].p; dup(own.th, it.id); break;
+      case 'ti': d.e = '🏷️'; d.t = '« ' + it.id + ' »'; d.sub = 'Titre'; dup(own.ti, it.id); break;
+      case 'boost': { d.e = '🚀'; d.t = `XP ×${it.mul} · ${it.min} min`; d.sub = 'Boost activé maintenant'; const b = L.boost, start = Math.max(Date.now(), b.mul === it.mul ? b.until : 0); L.boost = { mul: Math.max(it.mul, b.until > Date.now() ? b.mul : 1), until: start + it.min * 60000 }; break; }
+      case 'freeze': d.e = '🧊'; d.t = `+${it.n} gel${it.n > 1 ? 's' : ''} de série`; d.sub = 'Protège ta série si tu rates un jour'; L.freezes += it.n; break;
+    }
+    return d;
+  }
+  function checkFreeze() {
+    if (!S.streak.last || !S.streak.n || S.streak.last === today() || S.streak.last === yesterday()) return;
+    const gap = Math.round((new Date(today() + 'T12:00') - new Date(S.streak.last + 'T12:00')) / 864e5) - 1;
+    if (gap >= 1 && S.loot.freezes >= gap) { S.loot.freezes -= gap; S.streak.last = yesterday(); save(); setTimeout(() => toast(`🧊 ${gap} gel${gap > 1 ? 's' : ''} utilisé${gap > 1 ? 's' : ''} : ta série de ${S.streak.n} jours est sauvée !`, 3500), 400); }
+  }
+  // ---- Ouverture d'un coffre (plein écran) ----
+  function openChest(i, after) {
+    const L = S.loot; if (i == null || !L.chests[i]) return;
+    const tier = L.chests.splice(i, 1)[0]; L.opened++;
+    const items = Array.from({ length: CHEST[tier].drops }, () => rollItem(rollRarity(tier))).sort((a, b) => RORD[a.r] - RORD[b.r]);
+    const res = items.map(grant); save();
+    const best = res.reduce((m, d) => RORD[d.r] > RORD[m] ? d.r : m, 'C');
+    const ov = document.createElement('div'); ov.className = 'loot-ov'; document.body.appendChild(ov);
+    let taps = 0;
+    ov.innerHTML = `<div class="loot-stage"><div class="rays r-${best}"></div><div class="chest-wrap">${chestHtml(tier, 'big')}</div><div class="loot-hint">Touche le coffre pour l’ouvrir</div><div class="loot-cards"></div><div class="loot-actions"></div></div>`;
+    const ch = $('.chest', ov), hint = $('.loot-hint', ov);
+    const close = () => { ov.remove(); after ? after() : route(); };
+    $('.chest-wrap', ov).onclick = () => {
+      if (taps >= 3) return; taps++;
+      tone([300 + taps * 120], 0.08, 'square', 0.04); navigator.vibrate && navigator.vibrate(30 * taps);
+      ch.classList.remove('shake1', 'shake2', 'shake3'); void ch.offsetWidth; ch.classList.add('shake' + taps);
+      if (taps >= 2 && RORD[best] >= 2) ov.querySelector('.rays').classList.add('tease');
+      hint.textContent = taps < 3 ? ['', 'Encore !', 'Une dernière fois…'][taps] : '';
+      if (taps === 3) setTimeout(reveal, 450);
+    };
+    function reveal() {
+      ch.classList.add('open'); ov.querySelector('.rays').classList.add('on');
+      tone([392, 523, 659, 784], 0.07, 'triangle', 0.07);
+      const box = $('.loot-cards', ov);
+      box.innerHTML = res.map((d, k) => `<button class="lcard r${d.r}" data-k="${k}"><div class="back">?</div><div class="front"><div class="rar">${RAR[d.r].n}</div><div class="le">${d.sw ? `<span class="swatch" style="background:${d.sw}"></span>` : d.e}</div><b>${esc(d.t)}</b><div class="ls">${esc(d.sub || '')}</div>${d.dup ? `<div class="dup">Doublon → +${d.dup} 💎</div>` : d.isNew ? '<div class="new">NOUVEAU</div>' : ''}</div></button>`).join('');
+      let flipped = 0;
+      const flip = b => {
+        if (b.classList.contains('flipped')) return; b.classList.add('flipped'); flipped++;
+        const d = res[+b.dataset.k];
+        const f = { C: [660], R: [660, 880], E: [523, 784, 1046], L: [523, 659, 784, 1046, 1318] }[d.r];
+        tone(f, 0.09, 'triangle', 0.07);
+        if (RORD[d.r] >= 2) { confetti(); navigator.vibrate && navigator.vibrate([60, 40, 120]); }
+        if (flipped === res.length) done();
+      };
+      $$('.lcard', box).forEach((b, k) => { b.onclick = () => flip(b); setTimeout(() => flip(b), 900 + k * 750); });
+    }
+    function done() {
+      const eq = res.filter(d => d.isNew && ['av', 'th', 'ti'].includes(d.k));
+      const more = S.loot.chests.length;
+      $('.loot-actions', ov).innerHTML = `${eq.map(d => `<button class="btn sm" data-eq="${d.k}|${esc(d.id)}">Équiper ${d.k === 'av' ? d.id : d.k === 'th' ? 'le thème' : 'le titre'}</button>`).join('')}
+        ${more ? `<button class="btn ok" id="nx">🎁 Coffre suivant (${more})</button>` : ''}<button class="btn ghost" id="cl">Fermer</button>`;
+      $$('[data-eq]', ov).forEach(b => b.onclick = () => { const [k, id] = b.dataset.eq.split('|'); equip(k, id); b.textContent = 'Équipé ✓'; b.disabled = true; });
+      const nx = $('#nx', ov); if (nx) nx.onclick = () => { ov.remove(); openChest(0, after); };
+      $('#cl', ov).onclick = close;
+    }
+  }
+  function equip(k, id) {
+    if (k === 'av') S.loot.avatar = id; if (k === 'th') S.loot.theme = id; if (k === 'ti') S.loot.title = S.loot.title === id ? '' : id;
+    save(); applyTheme();
+  }
+  // ---- Page « Coffres & collection » ----
+  function renderLoot(tab) {
+    const L = S.loot; tab = tab || 'coffres';
+    const counts = { bois: 0, argent: 0, or: 0 }; L.chests.forEach(t => counts[t]++);
+    const cards = allCards(), nC = cards.filter(c => L.own.ca[c.id]).length;
+    const bst = L.boost.until > Date.now() ? Math.ceil((L.boost.until - Date.now()) / 60000) : 0;
+    const rk = rank();
+    app.innerHTML = topbar('🎁 Coffres & collection', '#/') + `<div class="wrap">
+      <div class="profile card"><div class="pav">${L.avatar}</div><div class="grow"><b style="font-size:20px">${L.title ? esc(L.title) : esc(rk.name)}</b>
+        <div class="small muted">${S.xp} XP · ${rk.name}</div>
+        <div class="chips"><span class="chipi">💎 ${L.shards}</span><span class="chipi">🧊 ${L.freezes} gel${L.freezes > 1 ? 's' : ''}</span>${bst ? `<span class="chipi hot">🚀 ×${L.boost.mul} · ${bst} min</span>` : ''}</div></div></div>
+      <div class="tabs" id="ltabs">${[['coffres', '🎁 Coffres'], ['cartes', `🃏 Cartes ${nC}/${cards.length}`], ['avatars', '🐾 Avatars'], ['themes', '🎨 Thèmes'], ['titres', '🏷️ Titres']].map(([k, n]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div id="lbody"></div></div>`;
+    $$('#ltabs button').forEach(b => b.onclick = () => renderLoot(b.dataset.t));
+    const body = $('#lbody');
+    if (tab === 'coffres') {
+      body.innerHTML = `${L.chests.length ? `<div class="chest-grid">${['or', 'argent', 'bois'].filter(t => counts[t]).map(t => `<button class="card chest-card" data-open="${t}">${chestHtml(t, 'wiggle')}<b>${CHEST[t].n}</b><span class="small muted">×${counts[t]} · ${CHEST[t].drops} objet${CHEST[t].drops > 1 ? 's' : ''}</span><span class="btn sm ok">Ouvrir</span></button>`).join('')}</div>`
+        : `<div class="card empty"><div style="font-size:48px">📭</div><b>Aucun coffre pour l’instant</b><p class="small muted">Gagne des coffres en terminant des niveaux (3★ = coffre en or), en atteignant ton objectif du jour, en enchaînant les jours, en réussissant un examen blanc… et parfois un coffre tombe au hasard pendant les exercices 👀</p></div>`}
+        <h2>Boutique d’éclats 💎</h2>
+        <div class="grid cols2">
+          <div class="card row">${chestHtml('argent')}<div class="grow"><b>Coffre en argent</b><div class="small muted">80 💎</div></div><button class="btn sm" data-buy="argent" ${L.shards < 80 ? 'disabled' : ''}>Acheter</button></div>
+          <div class="card row">${chestHtml('or')}<div class="grow"><b>Coffre en or</b><div class="small muted">200 💎</div></div><button class="btn sm" data-buy="or" ${L.shards < 200 ? 'disabled' : ''}>Acheter</button></div>
+        </div>
+        <details class="card small" style="margin-top:14px"><summary><b>Probabilités</b></summary>
+          ${Object.keys(CHEST).map(t => `<p><b>${CHEST[t].n}</b> (${CHEST[t].drops} objet${CHEST[t].drops > 1 ? 's' : ''}) : ${Object.keys(RAR).map(r => `${RAR[r].n} ${CHEST[t].odds[r]} %`).join(' · ')}</p>`).join('')}
+          <p class="muted">Garanti : un objet Épique au moins tous les 10 objets, un Légendaire au moins tous les 35. Doublon = éclats 💎.</p></details>`;
+      $$('[data-open]', body).forEach(b => b.onclick = () => openChest(L.chests.indexOf(b.dataset.open), () => renderLoot('coffres')));
+      $$('[data-buy]', body).forEach(b => b.onclick = () => { const t = b.dataset.buy, cost = t === 'or' ? 200 : 80; if (L.shards < cost) return; L.shards -= cost; L.chests.push(t); save(); openChest(L.chests.length - 1, () => renderLoot('coffres')); });
+    }
+    if (tab === 'cartes') {
+      body.innerHTML = `<p class="small muted">Chaque carte est une astuce de révision. Touche une carte débloquée pour la lire.</p><div class="album">${cards.map(c => L.own.ca[c.id]
+        ? `<button class="acard r${c.r}" data-c="${c.id}"><span class="rar">${RAR[c.r].n}</span><span class="le">${c.e}</span><b>${esc(c.t)}</b></button>`
+        : `<div class="acard locked r${c.r}"><span class="rar">${RAR[c.r].n}</span><span class="le">?</span><b>???</b></div>`).join('')}</div>`;
+      $$('[data-c]', body).forEach(b => b.onclick = () => { const c = cards.find(x => x.id === b.dataset.c); modal(`<div class="acard big r${c.r}"><span class="rar">${RAR[c.r].n}</span><span class="le">${c.e}</span><b>${esc(c.t)}</b></div><div style="margin-top:12px">${md(c.txt)}</div><button class="btn block" id="ok" style="margin-top:14px">OK</button>`, (m, close) => $('#ok', m).onclick = close); });
+    }
+    if (tab === 'avatars') {
+      body.innerHTML = `<div class="pick-grid">${AVATARS.map(([a, r]) => `<button class="pick r${r} ${L.own.av[a] ? '' : 'locked'} ${L.avatar === a ? 'on' : ''}" data-av="${a}" ${L.own.av[a] ? '' : 'disabled'}><span class="le">${L.own.av[a] ? a : '?'}</span><span class="rar">${RAR[r].n}</span></button>`).join('')}</div>`;
+      $$('[data-av]', body).forEach(b => b.onclick = () => { equip('av', b.dataset.av); renderLoot('avatars'); });
+    }
+    if (tab === 'themes') {
+      body.innerHTML = `<div class="pick-grid">${Object.keys(THEMES).map(k => { const t = THEMES[k], ok = L.own.th[k]; return `<button class="pick r${t.r} ${ok ? '' : 'locked'} ${L.theme === k ? 'on' : ''}" data-th="${k}" ${ok ? '' : 'disabled'}><span class="swatch" style="background:${ok ? (t.g || t.p) : 'var(--line)'}"></span><b>${ok ? esc(t.n) : '???'}</b><span class="rar">${RAR[t.r].n}</span></button>`; }).join('')}</div>`;
+      $$('[data-th]', body).forEach(b => b.onclick = () => { equip('th', b.dataset.th); renderLoot('themes'); });
+    }
+    if (tab === 'titres') {
+      body.innerHTML = `<p class="small muted">Le titre s’affiche à la place de ton rang.</p><div class="grid">${TITLES.map(([t, r]) => { const ok = L.own.ti[t]; return `<button class="pick row r${r} ${ok ? '' : 'locked'} ${L.title === t ? 'on' : ''}" data-ti="${esc(t)}" ${ok ? '' : 'disabled'}><b class="grow" style="text-align:left">${ok ? esc(t) : '???'}</b><span class="rar">${RAR[r].n}</span></button>`; }).join('')}</div>`;
+      $$('[data-ti]', body).forEach(b => b.onclick = () => { equip('ti', b.dataset.ti); renderLoot('titres'); });
+    }
+  }
+
   // ================= ROUTEUR =================
-  let SESSION = null;
+  let SESSION = null, PL = null;
   function go(h) { if (location.hash === h) route(); else location.hash = h; }
   window.addEventListener('hashchange', route);
   function route() {
+    if (PL) { PL.destroy(); PL = null; }
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
     applyTheme();
     window.scrollTo(0, 0);
     document.onkeydown = null;
@@ -150,11 +342,15 @@
     if (p[0] === 'perso' && s) return renderPerso(s);
     if (p[0] === 'sandbox' && s) return renderSandbox(s);
     if (p[0] === 'settings') return renderSettings();
+    if (p[0] === 'loot') return renderLoot(p[1]);
     renderHome();
   }
-  const statsHtml = () => `<div class="stats"><span class="pill fire" title="Série de jours">🔥 ${streakNow()}</span><span class="pill xp" title="XP total">⚡ ${S.xp}</span></div>`;
+  const statsHtml = () => {
+    const n = S.loot.chests.length, b = boostOn();
+    return `<div class="stats">${b > 1 ? `<span class="pill boost" title="Boost d’XP actif">🚀×${b}</span>` : ''}<span class="pill fire" title="Série de jours">🔥 ${streakNow()}</span><span class="pill xp" title="XP total">⚡ ${S.xp}</span>${n ? `<button class="pill chestpill" data-go="#/loot" title="Coffres à ouvrir">🎁 ${n}</button>` : ''}</div>`;
+  };
   function topbar(title, back, extra = '') {
-    return `<div class="topbar">${back ? `<button class="iconbtn" data-go="${back}" aria-label="Retour">←</button>` : '<span style="font-size:24px">🎓</span>'}<div class="title">${title}</div>${extra}${statsHtml()}</div>`;
+    return `<div class="topbar">${back ? `<button class="iconbtn" data-go="${back}" aria-label="Retour">←</button>` : `<button class="iconbtn avatar" data-go="#/loot" aria-label="Mon profil">${S.loot.avatar}</button>`}<div class="title">${title}</div>${extra}${statsHtml()}</div>`;
   }
   app.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.preventDefault(); go(b.dataset.go); } });
 
@@ -162,14 +358,19 @@
   function renderHome() {
     const goal = S.goal, dx = dailyXp(), rk = rank();
     const subs = R.order.map(id => R.subjects[id]);
+    const nCh = S.loot.chests.length, h = new Date().getHours();
+    const hello = h < 6 ? 'Encore debout ?' : h < 12 ? 'Bonjour' : h < 18 ? 'Salut' : 'Bonsoir';
     app.innerHTML = topbar('Révise+', null, `<button class="iconbtn" data-go="#/settings" aria-label="Réglages">⚙️</button>`) + `
     <div class="wrap">
-      <div class="card row" style="margin-top:6px">
-        <div class="ring" style="--p:${Math.min(100, Math.round(dx / goal * 100))}"><span>${Math.min(dx, 999)}</span></div>
-        <div class="grow"><b>Objectif du jour : ${dx >= goal ? 'atteint ! 🎉' : `${dx} / ${goal} XP`}</b>
-          <div class="small muted">${rk.name}${rk.next ? ` · encore ${rk.next - S.xp} XP pour le rang suivant` : ''}</div>
-          <div class="bar thin purple" style="margin-top:6px"><i style="width:${rk.next ? Math.round((S.xp - rk.from) / (rk.next - rk.from) * 100) : 100}%"></i></div></div>
+      <div class="herocard">
+        <div class="row"><div class="hav" data-go="#/loot">${S.loot.avatar}</div>
+          <div class="grow"><div class="hello">${hello} 👋</div><div class="htitle">${esc(S.loot.title || rk.name)}</div></div>
+          <div class="ring big" style="--p:${Math.min(100, Math.round(dx / goal * 100))}"><span>${dx >= goal ? '✓' : Math.min(dx, 999)}<small>/${goal}</small></span></div></div>
+        <div class="hgoal">${dx >= goal ? 'Objectif du jour atteint 🎉 Tout ce que tu fais en plus, c’est du bonus.' : `Encore <b>${goal - dx} XP</b> pour ton objectif du jour (et un coffre 🎁)`}</div>
+        <div class="bar thin glass"><i style="width:${rk.next ? Math.round((S.xp - rk.from) / (rk.next - rk.from) * 100) : 100}%"></i></div>
+        <div class="small hsub">${rk.next ? `${rk.next - S.xp} XP avant le rang suivant` : 'Rang maximum atteint 🏆'} · 🔥 ${streakNow()} jour${streakNow() > 1 ? 's' : ''}${S.loot.freezes ? ` · 🧊 ${S.loot.freezes}` : ''}</div>
       </div>
+      ${nCh ? `<button class="card chestbanner" data-go="#/loot">${chestHtml(S.loot.chests.includes('or') ? 'or' : S.loot.chests.includes('argent') ? 'argent' : 'bois', 'wiggle')}<div class="grow"><b>${nCh} coffre${nCh > 1 ? 's' : ''} à ouvrir !</b><div class="small muted">Avatars, thèmes, boosts, cartes astuces…</div></div><span class="btn sm ok">Ouvrir</span></button>` : ''}
       <h2>Je révise sur…</h2>
       <div class="seg" id="modeSeg"><button data-mode="mobile" class="${!isPC() ? 'on' : ''}">📱 Téléphone</button><button data-mode="pc" class="${isPC() ? 'on' : ''}">💻 PC</button></div>
       <p class="small muted" style="margin:8px 4px 0">${isPC() ? '💻 Exercices longs : tu écris de vraies requêtes SQL exécutées sur une vraie base, et du code C#. Les QCM restent là pour les notions.' : '📱 QCM, vrai/faux, trous à compléter, requêtes à reconstituer… Rapide, au pouce, et ça marche sans connexion.'}</p>
@@ -181,7 +382,8 @@
             <div class="grow"><b>${esc(s.name)}</b> ${m ? `<span class="badge" title="erreurs à revoir">${m}</span>` : ''}
               <div class="small muted">${esc(s.subtitle || '')}</div>
               <div class="bar thin" style="margin-top:8px"><i style="width:${p}%"></i></div>
-              <div class="small muted" style="margin-top:4px">${p}% maîtrisé · mode ${isPC() ? 'PC' : 'téléphone'}</div></div>
+              <div class="small muted" style="margin-top:4px">${p}% maîtrisé</div></div>
+            <span class="go">›</span>
           </div>`; }).join('')}
         <div class="card subj add" id="addSubj"><div class="emoji">➕</div><div class="grow"><b>Ajouter une matière</b><div class="small muted">Envoie tes cours à Claude</div></div></div>
       </div>
@@ -231,35 +433,63 @@
   function chapterCard(ch, nl) {
     const s = R.subjects[ch.sid], ci = s.chapters.indexOf(ch);
     const p = Math.round(chProgress(ch) * 100);
-    const lvs = (ch.levels || []).map((lv, li) => {
-      const n = lvItems(lv).length; if (!n) return '';
+    const lvls = (ch.levels || []).map((lv, li) => ({ lv, li, n: lvItems(lv).length })).filter(x => x.n);
+    const allDone = lvls.length && lvls.every(x => (S.lv[x.lv.key] || {}).done);
+    const offs = [0, 34, 52, 34, 0, -34, -52, -34];
+    const nodes = lvls.map(({ lv, li, n }, k) => {
       const st = S.lv[lv.key] || {};
       const typing = lv.ex.filter(e => inMode(e) && TYPING[e.t]).length;
-      return `<button class="level ${st.done ? 'done' : ''} ${nl === lv ? 'next' : ''}" data-level="${ci}.${li}">
-        <span class="num">${st.done ? '✓' : li + 1}</span>
-        <span class="grow"><b>${esc(lv.title)}</b><br><span class="diff">${'●'.repeat(lv.diff || li + 1)}${'○'.repeat(3 - (lv.diff || li + 1))} · ${n} exos${typing ? ` dont ${typing} à coder` : ''}</span></span>
-        ${stars(st.stars || 0)}</button>`;
+      const isNext = nl === lv;
+      return `<div class="pnode" style="--x:${offs[k % offs.length]}px">
+        ${isNext ? '<div class="bubble">COMMENCER</div>' : ''}
+        <button class="node ${st.done ? 'done' : ''} ${isNext ? 'next' : ''} ${st.stars === 3 ? 'gold' : ''}" data-level="${ci}.${li}" aria-label="${esc(lv.title)}">${st.done ? (st.stars === 3 ? '👑' : '✓') : li + 1}</button>
+        <div class="nlabel"><b>${esc(lv.title)}</b><span>${stars(st.stars || 0)} · ${n} exos${typing ? ` · ${typing} ⌨️` : ''}</span></div>
+      </div>`;
     }).join('');
+    const chestNode = lvls.length ? `<div class="pnode" style="--x:${offs[lvls.length % offs.length]}px"><div class="node chestnode ${allDone ? 'done' : ''}" title="Coffre en or quand tous les niveaux sont finis">${allDone ? '🏆' : chestHtml('or', '')}</div><div class="nlabel"><b>${allDone ? 'Chapitre terminé !' : 'Coffre du chapitre'}</b><span>${allDone ? 'Coffre en or gagné' : 'Termine tous les niveaux'}</span></div></div>` : '';
     const known = isKnown(ch);
-    return `<div class="card chap ${known ? 'acquis' : ''}" data-chid="${ch.id}">
+    const hasVid = s.videos && s.videos[ch.id];
+    return `<div class="card chap ${known ? 'acquis' : ''}" data-chid="${ch.id}" style="--h:${(ci * 47 + 250) % 360}">
       <div class="chap-head"><div class="chap-ico">${ch.icon}</div>
-        <div class="grow"><div class="chap-title">${esc(ch.title)}${ch.cm ? `<span class="tag">${ch.cm}</span>` : ''}${ch.hot ? '<span class="tag warn">partiel</span>' : ''}</div>
+        <div class="grow"><div class="chap-title">${esc(ch.title)}</div><div class="tagrow">${ch.cm ? `<span class="tag">${ch.cm}</span>` : ''}${ch.hot ? '<span class="tag warn">partiel</span>' : ''}${allDone ? '<span class="tag ok">✓ fini</span>' : ''}</div>
           <div class="bar thin" style="margin-top:8px"><i style="width:${p}%"></i></div></div>
-        <b class="small muted">${p}%</b></div>
+        <b class="pct">${p}%</b><span class="chev">⌄</span></div>
       <div class="chap-body">
         <div class="small muted">${esc(ch.desc || '')}</div>
         <div class="linkrow">
-          ${ch.lesson ? `<button class="btn sm" data-go="#/lesson/${ch.sid}/${ch.id}">📖 Point leçon</button>` : ''}
+          ${hasVid || ch.lesson ? `<button class="btn sm" data-go="#/lesson/${ch.sid}/${ch.id}">${hasVid ? '🎬 Leçon expliquée' : '📖 Point leçon'}${S.seen[`${ch.sid}:${ch.id}`] ? '' : ' <span class="dot"></span>'}</button>` : ''}
           ${ch.fiche ? `<button class="btn ghost sm" data-go="#/fiche/${ch.sid}/${ch.id}">📋 Fiche récap</button>` : ''}
           <button class="btn ghost sm" data-known="${ci}">${known ? '↩︎ À retravailler' : '✅ Je maîtrise'}</button>
         </div>
-        <div class="levels">${lvs || '<div class="muted small">Pas d’exercice dans ce mode.</div>'}</div>
+        <div class="path">${nodes || '<div class="muted small">Pas d’exercice dans ce mode.</div>'}${chestNode}</div>
       </div></div>`;
   }
 
   // ================= LEÇON =================
   function renderLesson(s, ch, then) {
-    if (!ch || !ch.lesson) return go('#/s/' + s.id);
+    if (!ch) return go('#/s/' + s.id);
+    const scenes = s.videos && s.videos[ch.id];
+    if (!scenes) return renderLessonCards(s, ch, then);
+    const first = !S.seen[`${s.id}:${ch.id}`];
+    const startEx = then || (() => { const lv = (ch.levels || []).find(l => lvItems(l).length && !(S.lv[l.key] || {}).done) || (ch.levels || []).find(l => lvItems(l).length); lv ? startSession({ sid: s.id, title: `${ch.title} · N${lv.idx + 1}`, items: lvItems(lv), level: lv, kind: 'level' }) : go('#/s/' + s.id); });
+    app.innerHTML = topbar(`🎬 ${esc(ch.title)}`, '#/s/' + s.id) + `<div class="wrap lessonwrap"><div id="pl"></div>
+      ${then ? '<button class="btn ghost block" id="skip" style="margin-top:12px">Je connais déjà → passer aux exercices</button>' : ''}</div>`;
+    const P = PL = Player($('#pl'), {
+      scenes, md, settings: S.player, saveSettings: save, then: startEx,
+      thenLabel: 'Passer aux exercices 🚀',
+      extra: ch.fiche ? `<button class="btn ghost block" data-go="#/fiche/${s.id}/${ch.id}">📋 Voir la fiche récap</button>` : '',
+      onEnd: () => { if (!S.seen[`${s.id}:${ch.id}`] || first) { S.seen[`${s.id}:${ch.id}`] = true; if (first) { addXp(10); giveChest('bois', 'Leçon terminée 🎬'); } save(); } },
+      onRead: (html) => {
+        S.seen[`${s.id}:${ch.id}`] = true; save();
+        app.innerHTML = topbar(`📖 ${esc(ch.title)}`, '#/s/' + s.id) + `<div class="wrap readmode">${html}
+          <div class="grid" style="margin-top:14px"><button class="btn block" id="go2">Passer aux exercices 🚀</button><button class="btn ghost block" id="vid">🎬 Revenir à la vidéo</button></div></div>`;
+        $('#go2').onclick = startEx; $('#vid').onclick = () => renderLesson(s, ch, then);
+      }
+    });
+    const sk = $('#skip'); if (sk) sk.onclick = () => { P.destroy(); S.seen[`${s.id}:${ch.id}`] = true; save(); then(); };
+  }
+  function renderLessonCards(s, ch, then) {
+    if (!ch.lesson) return go('#/s/' + s.id);
     let i = 0; const L = ch.lesson;
     S.seen[`${s.id}:${ch.id}`] = true; save();
     function draw() {
@@ -361,7 +591,7 @@
     const items = lvItems(lv);
     if (!items.length) return toast('Pas d’exercice pour ce mode.');
     const go2 = () => startSession({ sid: s.id, title: `${lv.ch.title} · N${lv.idx + 1}`, items, level: lv, kind: 'level' });
-    if (lv.idx === 0 && lv.ch.lesson && !S.seen[`${s.id}:${lv.ch.id}`]) renderLesson(s, lv.ch, go2);
+    if (lv.idx === 0 && (lv.ch.lesson || (s.videos && s.videos[lv.ch.id])) && !S.seen[`${s.id}:${lv.ch.id}`]) renderLesson(s, lv.ch, go2);
     else go2();
   }
   function smartPool(s, n) {
@@ -455,7 +685,8 @@
     ss.answers[ex.id] = { ok, given: opts.given };
     record(ex, ok, firstTry && !ex._retry, opts.given);
     let gain = 0;
-    if (ok) { ss.combo++; ss.maxCombo = Math.max(ss.maxCombo, ss.combo); gain = (firstTry && !ex._retry ? 10 : 5) + (ss.combo >= 3 ? 2 : 0); ss.xp += gain; addXp(gain); if (ss.combo > S.best.combo) { S.best.combo = ss.combo; save(); } }
+    if (ok && !ss.exam && !ss.dropped && Math.random() < 0.04) { ss.dropped = true; giveChest('bois', 'Trouvé en chemin 👀'); }
+    if (ok) { ss.combo++; ss.maxCombo = Math.max(ss.maxCombo, ss.combo); gain = (firstTry && !ex._retry ? 10 : 5) + (ss.combo >= 3 ? 2 : 0); gain = addXp(gain); ss.xp += gain; if (ss.combo > S.best.combo) { S.best.combo = ss.combo; save(); } }
     else { ss.combo = 0; if (!ss.exam && !ss.retried[ex.id] && !TYPING[ex.t]) { ss.retried[ex.id] = 1; ss.queue.push(Object.assign(Object.create(Object.getPrototypeOf(ex)), ex, { _retry: true })); } }
     if (ss.exam) { ss.i++; return renderSession(); }
     ok ? sfx.ok() : sfx.ko();
@@ -675,7 +906,7 @@
         if (failed && ok) {
           // réussi après erreur : la question compte comme réussie au 2e essai
           const st = S.ex[ex.id]; st.ok++; save();
-          ss.combo++; ss.xp += 5; addXp(5);
+          ss.combo++; ss.xp += addXp(5);
           ss.answers[ex.id] = { ok: true, given: code };
           sfx.ok();
           $('#foot').classList.add('okstate');
@@ -710,7 +941,7 @@
   };
 
   function endSession() {
-    const ss = SESSION; const s = R.subjects[ss.sid];
+    const ss = SESSION; const s = R.subjects[ss.sid]; ss.ending = true;
     const uniq = Object.keys(ss.first); const good = uniq.filter(id => ss.first[id]).length;
     const acc = uniq.length ? Math.round(good / uniq.length * 100) : 100;
     const sec = Math.round((Date.now() - ss.t0) / 1000);
@@ -719,9 +950,18 @@
       st = acc >= 90 ? 3 : acc >= 70 ? 2 : 1;
       const prev = S.lv[ss.level.key] || {};
       S.lv[ss.level.key] = { done: true, stars: Math.max(prev.stars || 0, st) };
-      if (!prev.done) { addXp(20); ss.xp += 20; }
+      if (!prev.done) ss.xp += addXp(20);
+      if (!prev.done) giveChest(st === 3 ? 'or' : st === 2 ? 'argent' : 'bois', `Niveau terminé ${'★'.repeat(st)}`, true);
+      else if (st > (prev.stars || 0)) giveChest('bois', 'Nouveau record d’étoiles', true);
+      else if (Math.random() < 0.25) giveChest('bois', 'Coffre surprise !', true);
+      const ch = ss.level.ch, ck = `${ch.sid}:${ch.id}`;
+      const lvls = (ch.levels || []).filter(l => lvItems(l).length);
+      if (!S.loot.chDone[ck] && lvls.every(l => (S.lv[l.key] || {}).done)) { S.loot.chDone[ck] = 1; giveChest('or', 'Chapitre terminé 🏆', true); }
       save();
     }
+    if ((ss.kind === 'smart' || ss.kind === 'review') && acc >= 70 && uniq.length >= 5) giveChest('bois', 'Révision réussie', true);
+    if (ss.exam) { const n20 = good / Math.max(1, ss.items.length) * 20; if (n20 >= 16) giveChest('or', 'Examen blanc ≥ 16/20', true); else if (n20 >= 12) giveChest('argent', 'Examen blanc ≥ 12/20', true); else if (n20 >= 8) giveChest('bois', 'Examen blanc ≥ 8/20', true); }
+    const won = ss.chests || [];
     sfx.win(); if (acc >= 70) confetti();
     const wrong = uniq.filter(id => !ss.first[id]).map(id => EX[id]);
     const examList = ss.exam ? ss.items.map(ex => { const a = ss.answers[ex.id] || {}; return `<div class="card mist ${a.ok ? 'fixed' : ''}" style="text-align:left;margin-bottom:10px"><div class="row"><b class="grow">${a.ok ? '✅' : '❌'} ${esc(ex.ch.title)}</b></div><div style="margin-top:6px">${md(shortQ(ex))}</div>${!a.ok ? `${a.given ? `<div class="small" style="margin-top:6px;color:var(--ko)">Toi :</div>${fmtAns(a.given, ex)}` : ''}<div class="small" style="margin-top:6px;color:var(--ok)">Correct :</div>${fmtAns(correctText(ex), ex)}${ex.exp ? `<div class="small muted">${md(ex.exp)}</div>` : ''}` : ''}</div>`; }).join('') : '';
@@ -735,6 +975,7 @@
       <div class="kpis"><div class="kpi x"><b>+${ss.xp}</b>XP</div><div class="kpi a"><b>${acc}%</b>du 1er coup</div><div class="kpi t"><b>${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}</b>temps</div></div>
       ${ss.maxCombo >= 3 ? `<p>🔥 Meilleur combo : <b>${ss.maxCombo}</b></p>` : ''}
       ${wrong.length && !ss.exam ? `<p class="muted">${wrong.length} erreur(s) ajoutée(s) à ta fiche perso 🎯</p>` : ''}
+      ${won.length ? `<div class="card rewards"><b>🎁 Récompenses</b><div class="rw">${won.map(c => `<div class="rwi">${chestHtml(c.tier, 'wiggle')}<span class="small">${esc(c.why)}</span></div>`).join('')}</div><button class="btn ok block" id="openNow">Ouvrir maintenant</button></div>` : ''}
       <div class="grid" style="margin-top:16px">
         <button class="btn block" data-go="#/s/${s.id}">Continuer</button>
         ${wrong.length ? `<button class="btn ghost block" data-go="#/perso/${s.id}">🎯 Voir ma fiche perso</button>` : ''}
@@ -742,6 +983,7 @@
       ${examList ? `<h2 style="text-align:left">Correction détaillée</h2>${examList}` : ''}
     </div></div>`;
     document.onkeydown = e => { if (e.key === 'Enter') go('#/s/' + s.id); };
+    const on = $('#openNow'); if (on) on.onclick = () => openChest(S.loot.chests.length - 1, () => go('#/loot'));
   }
 
   // ================= BAC À SABLE =================
@@ -808,6 +1050,7 @@
           for (const k in o.mist || {}) if (!S.mist[k] || (o.mist[k].at || 0) > (S.mist[k].at || 0)) S.mist[k] = o.mist[k];
           for (const k in o.lv || {}) { const a = S.lv[k] || {}, b = o.lv[k]; S.lv[k] = { done: a.done || b.done, stars: Math.max(a.stars || 0, b.stars || 0) }; }
           Object.assign(S.seen, o.seen || {}); Object.assign(S.known, o.known || {});
+          if (o.loot) { const a = S.loot, b = o.loot; for (const k of ['av', 'th', 'ti', 'ca']) Object.assign(a.own[k], (b.own || {})[k] || {}); a.shards = Math.max(a.shards, b.shards || 0); a.freezes = Math.max(a.freezes, b.freezes || 0); if ((b.chests || []).length > a.chests.length) a.chests = b.chests.slice(); Object.assign(a.chDone, b.chDone || {}); }
           save(); close(); toast('Progression importée ✓'); renderSettings();
         } catch (e) { toast('Code invalide 😕'); }
       };
@@ -816,7 +1059,16 @@
   }
 
   // ================= DÉMARRAGE =================
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl) return;
+      if (!SESSION && !PL) location.reload();
+      else toast('✨ Nouvelle version disponible : elle s’appliquera à la prochaine ouverture.', 4000);
+    });
+  }
+  checkFreeze();
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   route();
   window.__revise = { S, EX, startLevel, go };

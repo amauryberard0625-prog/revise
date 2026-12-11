@@ -1,6 +1,6 @@
 // Cache hors ligne. Après une modification des fichiers, augmente VERSION
 // pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'revise-v1';
+const VERSION = 'revise-v2';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/registry.js', 'js/engine.js', 'js/app.js',
@@ -8,7 +8,9 @@ const ASSETS = [
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'subjects/bdd/index.js', 'subjects/bdd/db.js', 'subjects/bdd/ch-acquis.js',
   'subjects/bdd/ch-normalisation.js', 'subjects/bdd/ch-sql-base.js',
-  'subjects/bdd/ch-sql-avance.js', 'subjects/bdd/ch-vues-csharp.js', 'subjects/bdd/ch-examen.js'
+  'subjects/bdd/ch-sql-avance.js', 'subjects/bdd/ch-vues-csharp.js', 'subjects/bdd/ch-examen.js',
+  'subjects/bdd/lecons-1.js', 'subjects/bdd/lecons-2.js', 'subjects/bdd/lecons-3.js', 'subjects/bdd/lecons-4.js',
+  'subjects/bdd/cartes.js', 'js/player.js', 'fonts/nunito-latin.woff2'
 ];
 
 self.addEventListener('install', e => {

@@ -19,5 +19,15 @@ window.Revise = {
   },
   tags(subjectId, tags) {
     Object.assign(this.subjects[subjectId].tags, tags);
+  },
+  // Leçons « vidéo » : { idChapitre: [scènes] }
+  videos(subjectId, map) {
+    const s = this.subjects[subjectId];
+    s.videos = Object.assign(s.videos || {}, map);
+  },
+  // Cartes à collectionner (astuces) gagnées dans les coffres
+  cards(subjectId, list) {
+    const s = this.subjects[subjectId];
+    s.cards = (s.cards || []).concat(list);
   }
 };
