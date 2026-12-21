@@ -1,6 +1,6 @@
 // Cache hors ligne. Après une modification des fichiers, augmente VERSION
 // pour que les appareils récupèrent la nouvelle version.
-const VERSION = 'revise-v2';
+const VERSION = 'revise-v3';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/registry.js', 'js/engine.js', 'js/app.js',

@@ -8,13 +8,20 @@
 
   // ================= ÉTAT =================
   const KEY = 'revise.v1';
-  const DEF = () => ({ v: 1, mode: null, theme: 'auto', sound: true, goal: 50, xp: 0, daily: { d: '', xp: 0 }, streak: { n: 0, last: '' }, seen: {}, ex: {}, mist: {}, lv: {}, known: {}, best: { combo: 0 }, drafts: {}, player: { rate: 1, voice: true }, loot: LOOT0() });
+  const DEF = () => ({ v: 2, steps: {}, mode: null, theme: 'auto', sound: true, goal: 50, xp: 0, daily: { d: '', xp: 0 }, streak: { n: 0, last: '' }, seen: {}, ex: {}, mist: {}, lv: {}, known: {}, best: { combo: 0 }, drafts: {}, player: { rate: 1, voice: true }, loot: LOOT0() });
   function LOOT0() { return { chests: [], opened: 0, pityE: 0, pityL: 0, shards: 0, own: { av: { '🦉': 1 }, th: { violet: 1 }, ti: {}, ca: {} }, avatar: '🦉', theme: 'violet', title: '', boost: { mul: 1, until: 0 }, freezes: 0, chDone: {}, dayChest: '', streakChest: 0 }; }
   let S;
   try { S = Object.assign(DEF(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = DEF(); }
   S.loot = Object.assign(LOOT0(), S.loot || {}); S.loot.own = Object.assign(LOOT0().own, S.loot.own || {});
   S.player = Object.assign({ rate: 1, voice: true }, S.player || {});
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  // Nouvelle organisation en 4 étapes : on repart de zéro une seule fois (préférences conservées)
+  if ((S.v || 1) < 2) {
+    const keep = { mode: S.mode, theme: S.theme, sound: S.sound, goal: S.goal, player: S.player, known: S.known };
+    S = Object.assign(DEF(), keep); save();
+    setTimeout(() => toast('🔄 Nouveau parcours en 4 étapes : ta progression repart de zéro.', 4500), 600);
+  }
+  S.steps = S.steps || {};
   const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return today(d); };
   function dailyXp() { if (S.daily.d !== today()) S.daily = { d: today(), xp: 0 }; return S.daily.xp; }
@@ -337,6 +344,7 @@
     const s = R.subjects[p[1]];
     if (p[0] === 'play' && SESSION) return renderSession();
     if (p[0] === 's' && s) return renderSubject(s);
+    if (p[0] === 'c' && s) return renderStep(s, s.chapters.find(c => c.id === p[2]), Math.min(4, Math.max(1, +p[3] || 1)));
     if (p[0] === 'lesson' && s) return renderLesson(s, s.chapters.find(c => c.id === p[2]));
     if (p[0] === 'fiche' && s) return renderFiche(s, s.chapters.find(c => c.id === p[2]));
     if (p[0] === 'perso' && s) return renderPerso(s);
@@ -405,64 +413,149 @@
   }
 
   // ================= MATIÈRE =================
+  const STEPS = [{ n: 1, e: '🎬', t: 'Vidéo' }, { n: 2, e: '📝', t: 'Synthèse' }, { n: 3, e: '✅', t: 'Quiz' }, { n: 4, e: '🎯', t: 'Ma fiche' }];
+  const ckey = ch => `${ch.sid}:${ch.id}`;
+  const stepUrl = (ch, n) => `#/c/${ch.sid}/${ch.id}/${n}`;
+  const quizLevels = ch => (ch.levels || []).filter(l => lvItems(l).length);
+  const quizDone = ch => { const l = quizLevels(ch); return l.length > 0 && l.every(x => (S.lv[x.key] || {}).done); };
+  const stepDone = (ch, n) => n === 3 ? quizDone(ch) : !!(S.steps[ckey(ch)] || {})[n];
+  const nSteps = ch => STEPS.filter(x => stepDone(ch, x.n)).length;
+  function markStep(ch, n, xp = 5) {
+    const k = ckey(ch); S.steps[k] = S.steps[k] || {};
+    if (S.steps[k][n]) return;
+    S.steps[k][n] = 1; if (xp) addXp(xp);
+    if (nSteps(ch) === 4 && !S.loot.chDone[k]) { S.loot.chDone[k] = 1; giveChest('or', 'Chapitre terminé 🏆'); }
+    save();
+  }
+  const chapterOrder = s => [...s.chapters.filter(c => !isKnown(c)), ...s.chapters.filter(isKnown)];
+  const nextChapter = s => chapterOrder(s).find(ch => nSteps(ch) < 4) || null;
   function renderSubject(s) {
-    const nl = nextLevel(s), mist = openMistakes(s.id).length;
+    const nc = nextChapter(s), mist = openMistakes(s.id).length;
     const due = smartPool(s, 12).length;
     const partiel = s.chapters.filter(c => !isKnown(c)), known = s.chapters.filter(isKnown);
     app.innerHTML = topbar(`${s.icon} ${esc(s.name)}`, '#/') + `
     <div class="wrap">
       <div class="hero" style="margin-top:6px">
-        <button class="action primary big" id="cont"><span class="ico">▶️</span>${nl ? 'Continuer' : 'Tout est terminé 🎉'}<span class="sub">${nl ? `${esc(nl.ch.title)} · Niveau ${nl.idx + 1} — ${esc(nl.title)}` : 'Lance une révision intelligente ou un examen blanc'}</span></button>
+        <button class="action primary big" id="cont"><span class="ico">▶️</span>${nc ? 'Continuer' : 'Tout est terminé 🎉'}<span class="sub">${nc ? `${nc.icon} ${esc(nc.title)} · ${nSteps(nc)}/4 étapes` : 'Lance une révision intelligente ou un examen blanc'}</span></button>
         <button class="action" id="smart"><span class="ico">🧠</span>Révision intelligente<span class="sub">${due} questions ciblées</span></button>
         <button class="action" id="exam"><span class="ico">📝</span>Examen blanc<span class="sub">${isPC() ? '10 exos chronométrés' : '15 questions chrono'}</span></button>
-        <button class="action" data-go="#/perso/${s.id}"><span class="ico">🎯</span>Ma fiche perso ${mist ? `<span class="badge">${mist}</span>` : ''}<span class="sub">Tes erreurs → tes règles</span></button>
+        <button class="action" data-go="#/perso/${s.id}"><span class="ico">🎯</span>Ma fiche perso globale ${mist ? `<span class="badge">${mist}</span>` : ''}<span class="sub">Toutes tes erreurs → tes règles</span></button>
         <button class="action" data-go="#/sandbox/${s.id}"><span class="ico">🧪</span>Bac à sable SQL<span class="sub">Teste tes requêtes librement</span></button>
       </div>
+      <p class="small muted" style="margin:14px 4px 0">Chaque chapitre se fait en 4 étapes : 🎬 vidéo → 📝 synthèse → ✅ quiz → 🎯 ta fiche perso. Tu peux revenir en arrière ou passer une étape à tout moment.</p>
       <div class="group-title">🎯 Priorité partiel</div>
-      <div class="grid">${partiel.map(ch => chapterCard(ch, nl)).join('')}</div>
-      ${known.length ? `<div class="group-title">✅ Déjà acquis · révision rapide</div><div class="grid">${known.map(ch => chapterCard(ch, nl)).join('')}</div>` : ''}
+      <div class="grid">${partiel.map(ch => chapterCard(ch, nc)).join('')}</div>
+      ${known.length ? `<div class="group-title">✅ Déjà acquis · révision rapide</div><div class="grid">${known.map(ch => chapterCard(ch, nc)).join('')}</div>` : ''}
     </div>`;
-    $('#cont').onclick = () => nl ? startLevel(nl) : startSmart(s);
+    $('#cont').onclick = () => nc ? go(stepUrl(nc, 1)) : startSmart(s);
     $('#smart').onclick = () => startSmart(s);
     $('#exam').onclick = () => startExam(s);
-    $$('.chap-head').forEach(h => h.onclick = () => h.parentElement.classList.toggle('open'));
-    $$('[data-level]').forEach(b => b.onclick = () => { const [ci, li] = b.dataset.level.split('.'); startLevel(s.chapters[+ci].levels[+li]); });
-    $$('[data-known]').forEach(b => b.onclick = () => { const ch = s.chapters[+b.dataset.known]; S.known[`${s.id}:${ch.id}`] = !isKnown(ch); save(); renderSubject(s); });
-    if (nl) { const el = $(`[data-chid="${nl.ch.id}"]`); el && el.classList.add('open'); }
+    $$('[data-known]').forEach(b => b.onclick = e => { e.stopPropagation(); const ch = s.chapters[+b.dataset.known]; S.known[ckey(ch)] = !isKnown(ch); save(); renderSubject(s); });
   }
-  function chapterCard(ch, nl) {
+  function chapterCard(ch, nc) {
     const s = R.subjects[ch.sid], ci = s.chapters.indexOf(ch);
-    const p = Math.round(chProgress(ch) * 100);
-    const lvls = (ch.levels || []).map((lv, li) => ({ lv, li, n: lvItems(lv).length })).filter(x => x.n);
-    const allDone = lvls.length && lvls.every(x => (S.lv[x.lv.key] || {}).done);
-    const offs = [0, 34, 52, 34, 0, -34, -52, -34];
-    const nodes = lvls.map(({ lv, li, n }, k) => {
-      const st = S.lv[lv.key] || {};
-      const typing = lv.ex.filter(e => inMode(e) && TYPING[e.t]).length;
-      const isNext = nl === lv;
-      return `<div class="pnode" style="--x:${offs[k % offs.length]}px">
-        ${isNext ? '<div class="bubble">COMMENCER</div>' : ''}
-        <button class="node ${st.done ? 'done' : ''} ${isNext ? 'next' : ''} ${st.stars === 3 ? 'gold' : ''}" data-level="${ci}.${li}" aria-label="${esc(lv.title)}">${st.done ? (st.stars === 3 ? '👑' : '✓') : li + 1}</button>
-        <div class="nlabel"><b>${esc(lv.title)}</b><span>${stars(st.stars || 0)} · ${n} exos${typing ? ` · ${typing} ⌨️` : ''}</span></div>
-      </div>`;
-    }).join('');
-    const chestNode = lvls.length ? `<div class="pnode" style="--x:${offs[lvls.length % offs.length]}px"><div class="node chestnode ${allDone ? 'done' : ''}" title="Coffre en or quand tous les niveaux sont finis">${allDone ? '🏆' : chestHtml('or', '')}</div><div class="nlabel"><b>${allDone ? 'Chapitre terminé !' : 'Coffre du chapitre'}</b><span>${allDone ? 'Coffre en or gagné' : 'Termine tous les niveaux'}</span></div></div>` : '';
-    const known = isKnown(ch);
-    const hasVid = s.videos && s.videos[ch.id];
-    return `<div class="card chap ${known ? 'acquis' : ''}" data-chid="${ch.id}" style="--h:${(ci * 47 + 250) % 360}">
-      <div class="chap-head"><div class="chap-ico">${ch.icon}</div>
-        <div class="grow"><div class="chap-title">${esc(ch.title)}</div><div class="tagrow">${ch.cm ? `<span class="tag">${ch.cm}</span>` : ''}${ch.hot ? '<span class="tag warn">partiel</span>' : ''}${allDone ? '<span class="tag ok">✓ fini</span>' : ''}</div>
-          <div class="bar thin" style="margin-top:8px"><i style="width:${p}%"></i></div></div>
-        <b class="pct">${p}%</b><span class="chev">⌄</span></div>
-      <div class="chap-body">
-        <div class="small muted">${esc(ch.desc || '')}</div>
-        <div class="linkrow">
-          ${hasVid || ch.lesson ? `<button class="btn sm" data-go="#/lesson/${ch.sid}/${ch.id}">${hasVid ? '🎬 Leçon expliquée' : '📖 Point leçon'}${S.seen[`${ch.sid}:${ch.id}`] ? '' : ' <span class="dot"></span>'}</button>` : ''}
-          ${ch.fiche ? `<button class="btn ghost sm" data-go="#/fiche/${ch.sid}/${ch.id}">📋 Fiche récap</button>` : ''}
-          <button class="btn ghost sm" data-known="${ci}">${known ? '↩︎ À retravailler' : '✅ Je maîtrise'}</button>
-        </div>
-        <div class="path">${nodes || '<div class="muted small">Pas d’exercice dans ce mode.</div>'}${chestNode}</div>
-      </div></div>`;
+    const n = nSteps(ch), known = isKnown(ch), isNext = nc === ch;
+    const m = openMistakes(s.id).filter(id => EX[id].ch === ch).length;
+    return `<div class="card chap chap2 ${known ? 'acquis' : ''} ${isNext ? 'nextch' : ''}" style="--h:${(ci * 47 + 250) % 360}">
+      <button class="chap-head" data-go="${stepUrl(ch, 1)}" aria-label="Lancer ${esc(ch.title)}"><div class="chap-ico">${ch.icon}</div>
+        <div class="grow"><div class="chap-title">${esc(ch.title)}</div><div class="tagrow">${ch.cm ? `<span class="tag">${ch.cm}</span>` : ''}${ch.hot ? '<span class="tag warn">partiel</span>' : ''}${n === 4 ? '<span class="tag ok">✓ fini</span>' : ''}${m ? `<span class="tag warn">${m} erreur${m > 1 ? 's' : ''}</span>` : ''}</div>
+          <div class="bar thin" style="margin-top:8px"><i style="width:${n * 25}%"></i></div></div>
+        <span class="go">${isNext ? '<span class="btn sm">GO</span>' : '›'}</span></button>
+      <div class="chap-foot"><div class="ministeps">${STEPS.map(x => `<span class="ms ${stepDone(ch, x.n) ? 'done' : ''}" title="${x.t}">${stepDone(ch, x.n) ? '✓' : x.e} <span>${x.t}</span></span>`).join('')}</div>
+        <button class="linkbtn" data-known="${ci}">${known ? '↩︎ À retravailler' : '✅ Je maîtrise'}</button></div>
+    </div>`;
+  }
+
+  // ================= CHAPITRE EN 4 ÉTAPES =================
+  function stepFrame(s, ch, n, body) {
+    const ord = chapterOrder(s), nx = ord[ord.indexOf(ch) + 1];
+    const stepper = `<div class="stepper">${STEPS.map(x => `<button class="stp ${x.n === n ? 'on' : ''} ${stepDone(ch, x.n) ? 'done' : ''}" data-go="${stepUrl(ch, x.n)}"><span class="stp-n">${stepDone(ch, x.n) && x.n !== n ? '✓' : x.n}</span><span class="stp-t">${x.e} ${x.t}</span></button>`).join('')}</div>`;
+    const prev = n > 1 ? `<button class="btn ghost" data-go="${stepUrl(ch, n - 1)}">← ${STEPS[n - 2].e} ${STEPS[n - 2].t}</button>` : `<button class="btn ghost" data-go="#/s/${s.id}">← Chapitres</button>`;
+    const next = n < 4 ? `<button class="btn ghost" data-go="${stepUrl(ch, n + 1)}">Passer l’étape →</button>` : `<button class="btn ghost" data-go="${nx ? stepUrl(nx, 1) : '#/s/' + s.id}">Passer → ${nx ? 'chapitre suivant' : 'chapitres'}</button>`;
+    app.innerHTML = topbar(`${ch.icon} ${esc(ch.title)}`, '#/s/' + s.id) + `<div class="wrap stepwrap">${stepper}
+      <div class="steph"><span class="qtype">Étape ${n}/4</span><h1>${STEPS[n - 1].e} ${{ 1: 'La vidéo explicative', 2: 'La synthèse écrite', 3: 'Le quiz', 4: 'Ta fiche de révision perso' }[n]}</h1></div>
+      <div class="stepbody" id="stepbody">${body}</div></div>
+      <div class="stepnav"><div class="inner">${prev}${next}</div></div>`;
+  }
+  function renderStep(s, ch, n) {
+    if (!ch) return go('#/s/' + s.id);
+    [step1, step2, step3, step4][n - 1](s, ch);
+  }
+  // Étape 1 : vidéo
+  function step1(s, ch) {
+    const scenes = s.videos && s.videos[ch.id];
+    if (!scenes) {
+      stepFrame(s, ch, 1, `<div class="card"><p>Pas encore de vidéo pour ce chapitre : la synthèse écrite (étape 2) contient tout l’essentiel.</p><button class="btn block" data-go="${stepUrl(ch, 2)}">Aller à la synthèse 📝</button></div>`);
+      return;
+    }
+    stepFrame(s, ch, 1, '<div id="pl"></div>');
+    PL = Player($('#pl'), {
+      scenes, md, settings: S.player, saveSettings: save,
+      then: () => go(stepUrl(ch, 2)), thenLabel: 'Étape 2 : la synthèse écrite 📝',
+      endText: 'Prochaine étape : la synthèse écrite avec les points les plus importants.',
+      onEnd: () => { const first = !S.seen[ckey(ch)]; S.seen[ckey(ch)] = true; markStep(ch, 1, 10); if (first) giveChest('bois', 'Vidéo terminée 🎬'); },
+      onRead: (html) => {
+        S.seen[ckey(ch)] = true; markStep(ch, 1, 10);
+        stepFrame(s, ch, 1, `<div class="readmode">${html}</div>
+          <div class="grid" style="margin-top:14px"><button class="btn block" data-go="${stepUrl(ch, 2)}">Étape 2 : la synthèse écrite 📝</button><button class="btn ghost block" id="vid">🎬 Revenir à la vidéo</button></div>`);
+        $('#vid').onclick = () => step1(s, ch);
+      }
+    });
+  }
+  // Étape 2 : synthèse écrite de la vidéo
+  function step2(s, ch) {
+    const scenes = (s.videos && s.videos[ch.id]) || [];
+    const L = ch.lesson || [];
+    const keys = [...scenes.filter(sc => sc.note).map(sc => ({ e: '📌', t: sc.note })), ...L.filter(c => c.trap).map(c => ({ e: '⚠️', t: c.trap }))];
+    const plan = scenes.length ? `<details class="card synth-plan"><summary><b>🎬 Plan de la vidéo</b> <span class="muted small">(${scenes.length} parties)</span></summary><ol>${scenes.map(sc => `<li>${esc(sc.h)}</li>`).join('')}</ol></details>` : '';
+    const parts = L.map((c, i) => `<div class="card synth"><div class="qtype">${i + 1}/${L.length}</div><h2>${esc(c.h)}</h2><div>${md(c.b)}</div>
+      ${c.code ? `<pre class="code">${E.hl(c.code, c.lang || 'sql')}</pre>` : ''}${c.b2 ? `<div>${md(c.b2)}</div>` : ''}
+      ${c.trap ? `<div class="trap"><b>⚠️ Piège classique</b>${md(c.trap)}</div>` : ''}</div>`).join('');
+    stepFrame(s, ch, 2, `
+      ${keys.length ? `<div class="card keypts"><h2>⭐ Les points les plus importants</h2><ul>${keys.map(k => `<li><span class="e">${k.e}</span><span>${md(k.t)}</span></li>`).join('')}</ul></div>` : ''}
+      <h2 class="synth-title">📝 Ce qu’il faut savoir</h2>
+      ${parts || '<div class="card muted">Synthèse à venir pour ce chapitre.</div>'}
+      ${plan}
+      <div class="grid" style="margin-top:14px"><button class="btn block" id="okSynth">J’ai compris → Étape 3 : le quiz ✅</button></div>`);
+    $('#okSynth').onclick = () => { markStep(ch, 2); go(stepUrl(ch, 3)); };
+  }
+  // Étape 3 : quiz à difficulté progressive
+  function step3(s, ch) {
+    const lv = quizLevels(ch);
+    const nx = lv.find(l => !(S.lv[l.key] || {}).done);
+    const rows = lv.map((l, k) => { const st = S.lv[l.key] || {}; const typing = lvItems(l).filter(e => TYPING[e.t]).length;
+      return `<button class="level ${st.done ? 'done' : ''} ${l === nx ? 'cur' : ''}" data-lv="${(ch.levels || []).indexOf(l)}"><span class="num">${st.done ? '✓' : k + 1}</span>
+        <span class="grow"><b>${esc(l.title)}</b><div class="diff">Niveau ${k + 1} · ${lvItems(l).length} questions${typing ? ` · ${typing} ⌨️` : ''}</div></span>${stars(st.stars || 0)}</button>`; }).join('');
+    stepFrame(s, ch, 3, lv.length ? `
+      <p class="muted">Difficulté progressive, du niveau 1 au niveau ${lv.length}. Chaque erreur est expliquée tout de suite, puis ajoutée à ta fiche perso (étape 4).</p>
+      <div class="grid">${rows}</div>
+      <div class="grid" style="margin-top:14px">${nx ? `<button class="btn block" id="goLv">▶️ ${(S.lv[lv[0].key] || {}).done ? 'Continuer' : 'Commencer'} : niveau ${lv.indexOf(nx) + 1}</button>` : `<div class="card okbox">🎉 Quiz terminé ! Tu peux refaire un niveau pour gagner des étoiles.</div><button class="btn block" data-go="${stepUrl(ch, 4)}">Étape 4 : ta fiche perso 🎯</button>`}</div>`
+      : `<div class="card"><p>Pas de quiz pour ce chapitre en mode ${isPC() ? 'PC' : 'téléphone'}.</p><button class="btn block" data-go="${stepUrl(ch, 4)}">Étape 4 : ta fiche perso 🎯</button></div>`);
+    $$('[data-lv]').forEach(b => b.onclick = () => startFlowLevel(ch.levels[+b.dataset.lv]));
+    const g = $('#goLv'); if (g) g.onclick = () => startFlowLevel(nx);
+  }
+  function startFlowLevel(lv) {
+    startSession({ sid: lv.ch.sid, title: `${lv.ch.title} · Niveau ${quizLevels(lv.ch).indexOf(lv) + 1}`, items: lvItems(lv), level: lv, kind: 'level', back: stepUrl(lv.ch, 3), flowCh: lv.ch });
+  }
+  // Étape 4 : fiche de révision personnalisée
+  function step4(s, ch) {
+    const ids = Object.keys(S.mist).filter(id => EX[id] && EX[id].ch === ch);
+    const { openG, fixedG } = groupMistakes(ids);
+    const open = ids.filter(id => !S.mist[id].fixed).map(id => EX[id]).filter(inMode);
+    const ord = chapterOrder(s), nx = ord[ord.indexOf(ch) + 1];
+    const parts = (ch.fiche || '').split(/^## /m).filter(x => x.trim());
+    stepFrame(s, ch, 4, `<div class="fiche">
+      <p class="muted">Construite à partir de <b>tes erreurs</b> sur ce chapitre : chaque erreur devient une règle à retenir. Une règle passe dans « corrigé » quand tu réussis la question 2 fois de suite.</p>
+      <div class="row noprint" style="margin-bottom:12px">${open.length ? `<button class="btn grow" id="rev">🔁 Retravailler mes ${open.length} erreur${open.length > 1 ? 's' : ''}</button>` : ''}<button class="btn ghost" id="pr" aria-label="Imprimer">🖨️</button></div>
+      ${!ids.length ? `<div class="card"><div class="row"><div class="mascot">🦉</div><p class="grow">${quizDone(ch) ? 'Aucune erreur sur ce chapitre : bravo ! 🎉 Voici quand même l’essentiel à retenir.' : 'Pas encore d’erreur enregistrée : fais le quiz (étape 3) pour que ta fiche se remplisse. En attendant, voici l’essentiel.'}</p></div></div>` : ''}
+      ${openG.map(g => mistCard(s, g)).join('')}
+      ${fixedG.length ? `<div class="group-title">✅ Erreurs corrigées</div>${fixedG.map(g => mistCard(s, g)).join('')}` : ''}
+      ${parts.length ? `<div class="group-title">📋 L’essentiel du chapitre</div>${parts.map(p => { const [h, ...rest] = p.split('\n'); return `<div class="card"><h2>${esc(h)}</h2>${md(rest.join('\n'))}</div>`; }).join('')}` : ''}
+      <div class="grid noprint" style="margin-top:14px"><button class="btn ok block" id="fin">✓ Terminer le chapitre${nx ? ' → chapitre suivant' : ''}</button></div>
+    </div>`);
+    $('#pr').onclick = () => print();
+    const rv = $('#rev'); if (rv) rv.onclick = () => startSession({ sid: s.id, title: `Mes erreurs · ${ch.title}`, items: shuffle(open).slice(0, 15), kind: 'review', back: stepUrl(ch, 4) });
+    $('#fin').onclick = () => { markStep(ch, 4); toast('Chapitre terminé ✓'); go(nx ? stepUrl(nx, 1) : '#/s/' + s.id); };
   }
 
   // ================= LEÇON =================
@@ -530,8 +623,7 @@
     $('#train').onclick = () => { const lv = (ch.levels || []).find(l => lvItems(l).length && !(S.lv[l.key] || {}).done) || ch.levels[0]; startLevel(lv); };
   }
 
-  function renderPerso(s) {
-    const ids = Object.keys(S.mist).filter(id => EX[id] && EX[id].sid === s.id);
+  function groupMistakes(ids) {
     const groups = {};
     ids.forEach(id => {
       const ex = EX[id], m = S.mist[id], tag = ex.tag || ('ch:' + ex.ch.id);
@@ -539,18 +631,23 @@
       groups[tag].n += m.n; if (!m.fixed) groups[tag].open++;
     });
     const list = Object.values(groups).sort((a, b) => (b.open > 0) - (a.open > 0) || b.n - a.n);
-    const openG = list.filter(g => g.open), fixedG = list.filter(g => !g.open);
-    const card = g => {
-      const t = s.tags[g.tag] || {}, ch = g.items[0].ex.ch;
-      const title = t.t || ch.title, rule = t.r || '';
-      const exs = g.items.sort((a, b) => b.m.at - a.m.at).slice(0, 3).map(({ ex, m }) => `
-        <div class="ex"><div>${md(shortQ(ex))}</div>
-          ${m.given ? `<div class="y">✗ Toi : ${fmtAns(m.given, ex)}</div>` : ''}
-          <div class="g">✓ Correct : ${fmtAns(correctText(ex), ex)}</div>
-          ${ex.exp ? `<div class="small muted" style="margin-top:4px">${md(ex.exp)}</div>` : ''}</div>`).join('');
-      return `<div class="card mist ${g.open ? '' : 'fixed'}"><div class="row"><b class="grow">${ch.icon} ${esc(title)}</b><span class="tag ${g.open ? 'warn' : 'ok'}">${g.open ? `${g.n} erreur${g.n > 1 ? 's' : ''}` : 'corrigé ✓'}</span></div>
-        ${rule ? `<div class="rule">👉 ${md(rule)}</div>` : ''}${exs}</div>`;
-    };
+    return { list, openG: list.filter(g => g.open), fixedG: list.filter(g => !g.open) };
+  }
+  function mistCard(s, g) {
+    const t = s.tags[g.tag] || {}, ch = g.items[0].ex.ch;
+    const title = t.t || ch.title, rule = t.r || '';
+    const exs = g.items.sort((a, b) => b.m.at - a.m.at).slice(0, 3).map(({ ex, m }) => `
+      <div class="ex"><div>${md(shortQ(ex))}</div>
+        ${m.given ? `<div class="y">✗ Toi : ${fmtAns(m.given, ex)}</div>` : ''}
+        <div class="g">✓ Correct : ${fmtAns(correctText(ex), ex)}</div>
+        ${ex.exp ? `<div class="small muted" style="margin-top:4px">${md(ex.exp)}</div>` : ''}</div>`).join('');
+    return `<div class="card mist ${g.open ? '' : 'fixed'}"><div class="row"><b class="grow">${ch.icon} ${esc(title)}</b><span class="tag ${g.open ? 'warn' : 'ok'}">${g.open ? `${g.n} erreur${g.n > 1 ? 's' : ''}` : 'corrigé ✓'}</span></div>
+      ${rule ? `<div class="rule">👉 ${md(rule)}</div>` : ''}${exs}</div>`;
+  }
+  function renderPerso(s) {
+    const ids = Object.keys(S.mist).filter(id => EX[id] && EX[id].sid === s.id);
+    const { list, openG, fixedG } = groupMistakes(ids);
+    const card = g => mistCard(s, g);
     app.innerHTML = topbar('🎯 Ma fiche perso', '#/s/' + s.id, '<button class="iconbtn noprint" id="pr" aria-label="Imprimer">🖨️</button>') + `
     <div class="fiche"><h1>Ma fiche perso · ${esc(s.name)}</h1>
       <p class="muted">Générée à partir de <b>tes</b> erreurs. Une règle disparaît dans « corrigé » quand tu as réussi la question 2 fois de suite.</p>
@@ -663,7 +760,7 @@
       <div id="zone"></div>
     </div>
     <div class="footer" id="foot"><div id="fb"></div><div class="inner" id="btns"></div></div>`;
-    $('#quit').onclick = () => { if (confirm('Quitter la session ? Ta progression sur les questions déjà faites est gardée.')) { SESSION = null; go('#/s/' + ss.sid); } };
+    $('#quit').onclick = () => { if (confirm('Quitter la session ? Ta progression sur les questions déjà faites est gardée.')) { SESSION = null; go(ss.back || '#/s/' + ss.sid); } };
     if (ss.exam) { const tick = () => { const t = $('#timer'); if (!t || SESSION !== ss) return; const sec = Math.floor((Date.now() - ss.t0) / 1000); t.textContent = `⏱ ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; setTimeout(tick, 1000); }; tick(); }
     if (ex.show) E.ready.then(() => { const db = E.open(s, ex.db); $('#show').innerHTML = ex.show.map(q => { const r = E.run(db, q); return `<div class="small muted mono" style="margin-top:8px">${esc(q)}</div><div class="result" style="margin-top:4px;max-height:220px">${r.ok ? tableHtml(r.results[r.results.length - 1]) : esc(r.error)}</div>`; }).join(''); db.close(); });
     const R_ = RENDER[ex.t];
@@ -967,6 +1064,15 @@
     const examList = ss.exam ? ss.items.map(ex => { const a = ss.answers[ex.id] || {}; return `<div class="card mist ${a.ok ? 'fixed' : ''}" style="text-align:left;margin-bottom:10px"><div class="row"><b class="grow">${a.ok ? '✅' : '❌'} ${esc(ex.ch.title)}</b></div><div style="margin-top:6px">${md(shortQ(ex))}</div>${!a.ok ? `${a.given ? `<div class="small" style="margin-top:6px;color:var(--ko)">Toi :</div>${fmtAns(a.given, ex)}` : ''}<div class="small" style="margin-top:6px;color:var(--ok)">Correct :</div>${fmtAns(correctText(ex), ex)}${ex.exp ? `<div class="small muted">${md(ex.exp)}</div>` : ''}` : ''}</div>`; }).join('') : '';
     const note = ss.exam ? `<div class="card" style="margin:10px 0"><b style="font-size:28px">${(good / Math.max(1, ss.items.length) * 20).toFixed(1)} / 20</b><div class="small muted">Note indicative</div></div>` : '';
     SESSION = null;
+    let primary = ss.back || '#/s/' + s.id, endBtns;
+    if (ss.flowCh) {
+      const ch = ss.flowCh, lv = quizLevels(ch), nxl = lv.find(l => !(S.lv[l.key] || {}).done);
+      primary = nxl ? null : stepUrl(ch, 4);
+      endBtns = (nxl ? `<button class="btn block" id="nextLv">▶️ Niveau suivant : ${esc(nxl.title)}</button>` : `<button class="btn block" data-go="${stepUrl(ch, 4)}">Étape 4 : ta fiche perso 🎯</button>`)
+        + `<button class="btn ghost block" data-go="${stepUrl(ch, 3)}">← Retour au quiz</button>`
+        + (nxl && wrong.length ? `<button class="btn ghost block" data-go="${stepUrl(ch, 4)}">🎯 Voir ma fiche perso</button>` : '');
+      ss._nxl = nxl;
+    } else endBtns = `<button class="btn block" data-go="${primary}">Continuer</button>${wrong.length && !ss.back ? `<button class="btn ghost block" data-go="#/perso/${s.id}">🎯 Voir ma fiche perso</button>` : ''}`;
     app.innerHTML = `<div class="wrap"><div class="endscr">
       <div class="big">${acc >= 90 ? '🏆' : acc >= 70 ? '🎉' : acc >= 50 ? '💪' : '🌱'}</div>
       <h1>${acc >= 90 ? 'Impressionnant !' : acc >= 70 ? 'Bien joué !' : acc >= 50 ? 'Ça progresse !' : 'On s’accroche !'}</h1>
@@ -976,13 +1082,11 @@
       ${ss.maxCombo >= 3 ? `<p>🔥 Meilleur combo : <b>${ss.maxCombo}</b></p>` : ''}
       ${wrong.length && !ss.exam ? `<p class="muted">${wrong.length} erreur(s) ajoutée(s) à ta fiche perso 🎯</p>` : ''}
       ${won.length ? `<div class="card rewards"><b>🎁 Récompenses</b><div class="rw">${won.map(c => `<div class="rwi">${chestHtml(c.tier, 'wiggle')}<span class="small">${esc(c.why)}</span></div>`).join('')}</div><button class="btn ok block" id="openNow">Ouvrir maintenant</button></div>` : ''}
-      <div class="grid" style="margin-top:16px">
-        <button class="btn block" data-go="#/s/${s.id}">Continuer</button>
-        ${wrong.length ? `<button class="btn ghost block" data-go="#/perso/${s.id}">🎯 Voir ma fiche perso</button>` : ''}
-      </div>
+      <div class="grid" style="margin-top:16px">${endBtns}</div>
       ${examList ? `<h2 style="text-align:left">Correction détaillée</h2>${examList}` : ''}
     </div></div>`;
-    document.onkeydown = e => { if (e.key === 'Enter') go('#/s/' + s.id); };
+    const nb = $('#nextLv'); if (nb) nb.onclick = () => startFlowLevel(ss._nxl);
+    document.onkeydown = e => { if (e.key === 'Enter') { if (nb) nb.click(); else go(primary); } };
     const on = $('#openNow'); if (on) on.onclick = () => openChest(S.loot.chests.length - 1, () => go('#/loot'));
   }
 
@@ -1050,6 +1154,7 @@
           for (const k in o.mist || {}) if (!S.mist[k] || (o.mist[k].at || 0) > (S.mist[k].at || 0)) S.mist[k] = o.mist[k];
           for (const k in o.lv || {}) { const a = S.lv[k] || {}, b = o.lv[k]; S.lv[k] = { done: a.done || b.done, stars: Math.max(a.stars || 0, b.stars || 0) }; }
           Object.assign(S.seen, o.seen || {}); Object.assign(S.known, o.known || {});
+          for (const k in o.steps || {}) S.steps[k] = Object.assign(S.steps[k] || {}, o.steps[k]);
           if (o.loot) { const a = S.loot, b = o.loot; for (const k of ['av', 'th', 'ti', 'ca']) Object.assign(a.own[k], (b.own || {})[k] || {}); a.shards = Math.max(a.shards, b.shards || 0); a.freezes = Math.max(a.freezes, b.freezes || 0); if ((b.chests || []).length > a.chests.length) a.chests = b.chests.slice(); Object.assign(a.chDone, b.chDone || {}); }
           save(); close(); toast('Progression importée ✓'); renderSettings();
         } catch (e) { toast('Code invalide 😕'); }
